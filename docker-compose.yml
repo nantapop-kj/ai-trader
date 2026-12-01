@@ -1,0 +1,82 @@
+name: ai-trader
+
+x-server-env: &server-env
+  APP_NAME: ${APP_NAME}
+  APP_ENV: ${APP_ENV}
+  SERVER_PORT: ${SERVER_PORT}
+  PG_HOST: db
+  PG_PORT: "5432"
+  PG_USER: ${PG_USER}
+  PG_PASSWORD: ${PG_PASSWORD}
+  PG_DATABASE: ${PG_DATABASE}
+  PG_SCHEMA: ${PG_SCHEMA}
+  PG_SSL_MODE: ${PG_SSL_MODE}
+  CORS_ORIGINS: ${CORS_ORIGINS}
+  COOKIE_SECURE: ${COOKIE_SECURE}
+  HTTP_TIMEOUT_SECONDS: ${HTTP_TIMEOUT_SECONDS}
+
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: ai-trader-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${PG_USER}
+      POSTGRES_PASSWORD: ${PG_PASSWORD}
+      POSTGRES_DB: ${PG_DATABASE}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    ports:
+      - "${PG_PORT}:5432"
+    networks:
+      - ai-trader-network
+
+  server:
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+    image: ai-trader-server:${APP_ENV:-dev}
+    container_name: ai-trader-server
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment: *server-env
+    volumes:
+      - ./server:/app
+    ports:
+      - "${SERVER_PORT}:3001"
+    networks:
+      - ai-trader-network
+
+  client:
+    build:
+      context: .
+      dockerfile: client/Dockerfile
+    image: ai-trader-client:${APP_ENV:-dev}
+    container_name: ai-trader-client
+    restart: unless-stopped
+    depends_on:
+      server:
+        condition: service_started
+    environment:
+      VITE_API_URL: http://server:3001
+    volumes:
+      - ./client:/app
+      - /app/node_modules
+    ports:
+      - "${CLIENT_PORT}:3000"
+    networks:
+      - ai-trader-network
+
+networks:
+  ai-trader-network:
+    driver: bridge
+
+volumes:
+  pgdata:
